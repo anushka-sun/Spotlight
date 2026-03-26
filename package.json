@@ -1,0 +1,14 @@
+{
+  "name": "spotlight-figma-plugin",
+  "version": "1.0.0",
+  "description": "Create spotlight overlays in Figma — highlight any object with a masked dark overlay",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@figma/plugin-typings": "^1.98.0"
+  },
+  "license": "MIT"
+}
