@@ -1,5 +1,5 @@
 // Spotlight — Figma Plugin
-// Creates a dark overlay on a frame with a cutout in the shape of a selected object.
+// Creates a dark overlay on a frame with a cutout in the shape of selected objects.
 
 figma.showUI(__html__, { width: 280, height: 200 });
 
@@ -7,9 +7,9 @@ figma.showUI(__html__, { width: 280, height: 200 });
 // Message handler
 // ---------------------------------------------------------------------------
 
-figma.ui.onmessage = (msg: { type: string; opacity?: number }) => {
+figma.ui.onmessage = (msg: { type: string; opacity?: number; padding?: number }) => {
   if (msg.type === 'create-spotlight') {
-    handleCreateSpotlight(msg.opacity ?? 0.5);
+    handleCreateSpotlight(msg.opacity ?? 0.5, msg.padding ?? 0);
   }
 };
 
@@ -17,31 +17,32 @@ figma.ui.onmessage = (msg: { type: string; opacity?: number }) => {
 // Core: Create Spotlight
 // ---------------------------------------------------------------------------
 
-function handleCreateSpotlight(opacity: number): void {
+function handleCreateSpotlight(opacity: number, paddingPx: number): void {
   const selection = figma.currentPage.selection;
 
   // --- Validate selection ---------------------------------------------------
 
   if (selection.length === 0) {
-    return sendError('Select an object inside a frame first.');
+    return sendError('Select one or more objects inside a frame first.');
   }
 
-  if (selection.length > 1) {
-    return sendError('Select a single object.');
-  }
+  // --- Find the outermost parent frame (use the first selected node) --------
 
-  const selectedNode = selection[0];
-
-  // --- Find the outermost parent frame --------------------------------------
-
-  const targetFrame = findParentFrame(selectedNode);
+  const targetFrame = findParentFrame(selection[0]);
 
   if (!targetFrame) {
-    return sendError('The selected object must be inside a frame.');
+    return sendError('The selected objects must be inside a frame.');
   }
 
-  if (selectedNode === targetFrame) {
-    return sendError('Cannot spotlight the frame itself. Select an object inside it.');
+  // Validate all selected nodes are inside the same outermost frame
+  for (const node of selection) {
+    if (node === targetFrame) {
+      return sendError('Cannot spotlight the frame itself. Select objects inside it.');
+    }
+    const nodeFrame = findParentFrame(node);
+    if (nodeFrame !== targetFrame) {
+      return sendError('All selected objects must be inside the same frame.');
+    }
   }
 
   // --- Build the spotlight ---------------------------------------------------
@@ -49,22 +50,14 @@ function handleCreateSpotlight(opacity: number): void {
   const createdNodes: SceneNode[] = [];
 
   try {
-    // 1. Calculate position relative to the target frame
     const frameBounds = targetFrame.absoluteBoundingBox;
-    const nodeBounds = (selectedNode as SceneNode & { absoluteBoundingBox: Rect }).absoluteBoundingBox;
+    const frameTransform = targetFrame.absoluteTransform;
 
-    if (!frameBounds || !nodeBounds) {
-      return sendError('Cannot read bounding box of the selection.');
+    if (!frameBounds) {
+      return sendError('Cannot read bounding box of the frame.');
     }
 
-    if (nodeBounds.width === 0 || nodeBounds.height === 0) {
-      return sendError('The selected object has no area.');
-    }
-
-    const relativeX = nodeBounds.x - frameBounds.x;
-    const relativeY = nodeBounds.y - frameBounds.y;
-
-    // 2. Create the overlay rectangle (covers the entire frame)
+    // 1. Create the overlay rectangle (covers the entire frame)
     const overlay = figma.createRectangle();
     overlay.name = '_spotlight-overlay';
     overlay.resize(targetFrame.width, targetFrame.height);
@@ -74,30 +67,57 @@ function handleCreateSpotlight(opacity: number): void {
     targetFrame.appendChild(overlay);
     createdNodes.push(overlay);
 
-    // 3. Clone the selected object and flatten it to a vector path
-    const clone = selectedNode.clone();
-    targetFrame.appendChild(clone);
-    clone.x = relativeX;
-    clone.y = relativeY;
-    createdNodes.push(clone);
+    // 2. Create a cutout for each selected object
+    for (const selectedNode of selection) {
+      const nodeBounds = (selectedNode as SceneNode & { absoluteBoundingBox: Rect }).absoluteBoundingBox;
 
-    const flatNodes = figma.flatten([clone], targetFrame);
-    // After flatten, clone is consumed — replace it in our tracking array
-    createdNodes.pop();
-    createdNodes.push(flatNodes);
+      if (!nodeBounds || nodeBounds.width === 0 || nodeBounds.height === 0) {
+        continue; // skip zero-area nodes
+      }
 
-    flatNodes.x = relativeX;
-    flatNodes.y = relativeY;
+      // Use absoluteTransform for precise positioning (handles rotation)
+      const nodeTransform = (selectedNode as SceneNode & { absoluteTransform: Transform }).absoluteTransform;
+      const relativeX = nodeTransform[0][2] - frameTransform[0][2];
+      const relativeY = nodeTransform[1][2] - frameTransform[1][2];
 
-    // 4. Subtract: cutout shape is removed from the overlay
-    //    First element = base shape, subsequent elements = subtracted shapes
-    const spotlight = figma.subtract([overlay, flatNodes], targetFrame);
+      // Clone and position within the target frame.
+      // Special case: for frames (including auto-layout frames), we want the frame's own outline,
+      // not the outlines of its children — so we strip children before flattening.
+      const clone = selectedNode.clone();
+      if (clone.type === 'FRAME') {
+        const frameClone = clone as FrameNode;
+        while (frameClone.children.length > 0) {
+          frameClone.children[0].remove();
+        }
+      }
+      targetFrame.appendChild(clone);
+      createdNodes.push(clone);
 
-    // After subtract, overlay and flatNodes are consumed — clear tracking
+      // Ensure auto-layout doesn't reposition the clone
+      if (targetFrame.layoutMode !== 'NONE' && 'layoutPositioning' in clone) {
+        (clone as SceneNode & { layoutPositioning: string }).layoutPositioning = 'ABSOLUTE';
+      }
+
+      clone.x = relativeX;
+      clone.y = relativeY;
+
+      // Flatten to a single vector path (works for any node type)
+      const flat = figma.flatten([clone], targetFrame);
+      // clone is consumed by flatten — update tracking
+      const padded = applyUniformPaddingToCutout(flat, paddingPx, targetFrame);
+      createdNodes[createdNodes.length - 1] = padded;
+    }
+
+    // 3. Subtract all cutouts from the overlay
+    //    First element = base shape, rest = subtracted
+    const allNodes = createdNodes.slice(); // overlay + all flat cutouts
+    const spotlight = figma.subtract(allNodes, targetFrame);
+
+    // After subtract, all input nodes are consumed
     createdNodes.length = 0;
     createdNodes.push(spotlight);
 
-    // 5. Style the result
+    // 4. Style the result
     spotlight.name = 'Spotlight Effect';
     spotlight.fills = [
       {
@@ -107,12 +127,16 @@ function handleCreateSpotlight(opacity: number): void {
       },
     ];
 
-    // 6. Move to top of the frame's layer stack
+    // 5. Move to top of the frame's layer stack
     targetFrame.insertChild(targetFrame.children.length - 1, spotlight);
 
-    // 7. Select the result and notify
+    // 6. Select the result and notify
     figma.currentPage.selection = [spotlight];
-    figma.ui.postMessage({ type: 'success', message: 'Spotlight created!' });
+    const count = selection.length;
+    figma.ui.postMessage({
+      type: 'success',
+      message: count === 1 ? 'Spotlight created!' : `Spotlight created for ${count} objects!`,
+    });
   } catch (err) {
     // Clean up any partially-created nodes
     for (const node of createdNodes) {
@@ -127,6 +151,33 @@ function handleCreateSpotlight(opacity: number): void {
 // ---------------------------------------------------------------------------
 // Utilities
 // ---------------------------------------------------------------------------
+
+function applyUniformPaddingToCutout(cutout: SceneNode, paddingPx: number, parent: FrameNode): SceneNode {
+  if (paddingPx <= 0) return cutout;
+
+  // `figma.flatten` returns a VectorNode.
+  if (cutout.type !== 'VECTOR') return cutout;
+
+  const base = cutout as VectorNode;
+
+  // Create an outward expansion by outlining a centered stroke of width 2*padding.
+  const strokeSource = base.clone();
+  parent.appendChild(strokeSource);
+
+  strokeSource.fills = [];
+  strokeSource.strokes = [
+    {
+      type: 'SOLID',
+      color: { r: 1, g: 1, b: 1 },
+      opacity: 1,
+    },
+  ];
+  strokeSource.strokeWeight = paddingPx * 2;
+
+  const outlined = figma.outlineStroke(strokeSource);
+  const unioned = figma.union([base, outlined], parent);
+  return unioned;
+}
 
 /**
  * Walk up the node tree to find the outermost FRAME ancestor
