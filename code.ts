@@ -81,29 +81,29 @@ function handleCreateSpotlight(opacity: number, paddingPx: number): void {
       const relativeY = nodeTransform[1][2] - frameTransform[1][2];
 
       // Clone and position within the target frame.
-      // Special case: for frames (including auto-layout frames), we want the frame's own outline,
-      // not the outlines of its children — so we strip children before flattening.
-      const clone = selectedNode.clone();
-      if (clone.type === 'FRAME') {
-        const frameClone = clone as FrameNode;
-        while (frameClone.children.length > 0) {
-          frameClone.children[0].remove();
-        }
+      // Special case: for frames (including auto-layout frames), we want the frame's own outline
+      // (including stroke + corner radii), not the outlines of its children.
+      let cutoutSource: SceneNode;
+      if (selectedNode.type === 'FRAME') {
+        cutoutSource = createFrameOutlineProxy(selectedNode as FrameNode);
+      } else {
+        cutoutSource = selectedNode.clone();
       }
-      targetFrame.appendChild(clone);
-      createdNodes.push(clone);
+
+      targetFrame.appendChild(cutoutSource);
+      createdNodes.push(cutoutSource);
 
       // Ensure auto-layout doesn't reposition the clone
-      if (targetFrame.layoutMode !== 'NONE' && 'layoutPositioning' in clone) {
-        (clone as SceneNode & { layoutPositioning: string }).layoutPositioning = 'ABSOLUTE';
+      if (targetFrame.layoutMode !== 'NONE' && 'layoutPositioning' in cutoutSource) {
+        (cutoutSource as SceneNode & { layoutPositioning: string }).layoutPositioning = 'ABSOLUTE';
       }
 
-      clone.x = relativeX;
-      clone.y = relativeY;
+      cutoutSource.x = relativeX;
+      cutoutSource.y = relativeY;
 
       // Flatten to a single vector path (works for any node type)
-      const flat = figma.flatten([clone], targetFrame);
-      // clone is consumed by flatten — update tracking
+      const flat = figma.flatten([cutoutSource], targetFrame);
+      // cutoutSource is consumed by flatten — update tracking
       const padded = applyUniformPaddingToCutout(flat, paddingPx, targetFrame);
       createdNodes[createdNodes.length - 1] = padded;
     }
@@ -160,23 +160,58 @@ function applyUniformPaddingToCutout(cutout: SceneNode, paddingPx: number, paren
 
   const base = cutout as VectorNode;
 
-  // Create an outward expansion by outlining a centered stroke of width 2*padding.
-  const strokeSource = base.clone();
-  parent.appendChild(strokeSource);
+  // Expand outward by adding an OUTSIDE stroke and flattening.
+  // Many nodes default to INSIDE stroke alignment, which doesn't grow the outside edge.
+  const expandedSource = base.clone();
+  parent.appendChild(expandedSource);
 
-  strokeSource.fills = [];
-  strokeSource.strokes = [
+  // Ensure the geometry exists even if the base had no fill.
+  expandedSource.fills = [
     {
       type: 'SOLID',
       color: { r: 1, g: 1, b: 1 },
       opacity: 1,
     },
   ];
-  strokeSource.strokeWeight = paddingPx * 2;
 
-  const outlined = figma.outlineStroke(strokeSource);
-  const unioned = figma.union([base, outlined], parent);
-  return unioned;
+  expandedSource.strokes = [
+    {
+      type: 'SOLID',
+      color: { r: 1, g: 1, b: 1 },
+      opacity: 1,
+    },
+  ];
+  expandedSource.strokeAlign = 'OUTSIDE';
+  expandedSource.strokeWeight = paddingPx;
+
+  const expanded = figma.flatten([expandedSource], parent);
+  if (base.parent) base.remove();
+  return expanded;
+}
+
+function createFrameOutlineProxy(frame: FrameNode): RectangleNode {
+  const proxy = figma.createRectangle();
+  proxy.resize(frame.width, frame.height);
+
+  // Copy corner radii (mixed radii supported by RectangleNode).
+  if ('cornerRadius' in frame && typeof frame.cornerRadius === 'number') {
+    proxy.cornerRadius = frame.cornerRadius;
+  }
+  if ('topLeftRadius' in frame) proxy.topLeftRadius = (frame as any).topLeftRadius;
+  if ('topRightRadius' in frame) proxy.topRightRadius = (frame as any).topRightRadius;
+  if ('bottomLeftRadius' in frame) proxy.bottomLeftRadius = (frame as any).bottomLeftRadius;
+  if ('bottomRightRadius' in frame) proxy.bottomRightRadius = (frame as any).bottomRightRadius;
+
+  // Copy paints so the flattened outline includes stroke thickness.
+  if ('fills' in frame) proxy.fills = (frame as any).fills;
+  if ('strokes' in frame) proxy.strokes = (frame as any).strokes;
+  if ('strokeWeight' in frame) proxy.strokeWeight = (frame as any).strokeWeight;
+  if ('strokeAlign' in frame) proxy.strokeAlign = (frame as any).strokeAlign;
+  if ('strokeCap' in frame) proxy.strokeCap = (frame as any).strokeCap;
+  if ('strokeJoin' in frame) proxy.strokeJoin = (frame as any).strokeJoin;
+  if ('dashPattern' in frame) proxy.dashPattern = (frame as any).dashPattern;
+
+  return proxy;
 }
 
 /**

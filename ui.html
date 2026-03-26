@@ -132,6 +132,14 @@
     <input type="range" id="opacity" min="10" max="90" value="50" step="5" />
   </div>
 
+  <div class="control-group">
+    <div class="control-label">
+      <span>Padding</span>
+      <span id="padding-value">0px</span>
+    </div>
+    <input type="range" id="padding" min="0" max="4" value="0" step="1" />
+  </div>
+
   <button class="btn-primary" id="create-btn">Create Spotlight</button>
 
   <div class="status" id="status">Select an object, then click Create Spotlight</div>
@@ -139,11 +147,17 @@
   <script>
     const opacitySlider = document.getElementById('opacity');
     const opacityValue = document.getElementById('opacity-value');
+    const paddingSlider = document.getElementById('padding');
+    const paddingValue = document.getElementById('padding-value');
     const createBtn = document.getElementById('create-btn');
     const statusEl = document.getElementById('status');
 
     opacitySlider.oninput = () => {
       opacityValue.textContent = opacitySlider.value + '%';
+    };
+
+    paddingSlider.oninput = () => {
+      paddingValue.textContent = paddingSlider.value + 'px';
     };
 
     createBtn.onclick = () => {
@@ -154,7 +168,8 @@
       parent.postMessage({
         pluginMessage: {
           type: 'create-spotlight',
-          opacity: parseInt(opacitySlider.value, 10) / 100
+          opacity: parseInt(opacitySlider.value, 10) / 100,
+          padding: parseInt(paddingSlider.value, 10)
         }
       }, '*');
     };
