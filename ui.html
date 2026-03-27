@@ -2,11 +2,17 @@
 <html>
 <head>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    :root {
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --duration-fast: 150ms;
+      --duration-normal: 200ms;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      :root { --duration-fast: 0ms; --duration-normal: 0ms; }
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
 
     body {
       font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -16,19 +22,25 @@
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
-    }
-
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      gap: 0;
+      overflow: hidden;
     }
 
     .header h1 {
       font-size: 13px;
       font-weight: 600;
       color: #1e1e1e;
+      margin-bottom: 16px;
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .section-gap {
+      height: 14px;
     }
 
     .control-group {
@@ -62,8 +74,7 @@
 
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
-      width: 14px;
-      height: 14px;
+      width: 14px; height: 14px;
       border-radius: 50%;
       background: #333;
       cursor: pointer;
@@ -72,29 +83,25 @@
     }
 
     button {
-      width: 100%;
       height: 36px;
       border: none;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s ease, transform 0.1s ease;
+      transition: background var(--duration-fast) var(--ease-out),
+                  transform 100ms var(--ease-out),
+                  color var(--duration-fast) var(--ease-out);
     }
-
-    button:active {
-      transform: scale(0.98);
-    }
+    button:active { transform: scale(0.97); }
 
     .btn-primary {
+      width: 100%;
       background: #1e1e1e;
       color: #fff;
+      margin-top: 16px;
     }
-
-    .btn-primary:hover {
-      background: #333;
-    }
-
+    .btn-primary:hover { background: #333; }
     .btn-primary:disabled {
       background: #ccc;
       cursor: not-allowed;
@@ -107,15 +114,130 @@
       min-height: 16px;
       line-height: 16px;
       color: #999;
-      transition: color 0.2s ease;
+      margin-top: 10px;
+      padding-bottom: 16px;
+      transition: color var(--duration-normal) var(--ease-out);
+    }
+    .status.error { color: #e53935; }
+    .status.success { color: #2e7d32; }
+
+    /* Toggle */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toggle-row span {
+      font-size: 11px;
+      color: #666;
+      font-weight: 500;
+    }
+    .toggle {
+      position: relative;
+      width: 36px; height: 20px;
+      flex-shrink: 0;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-track {
+      position: absolute; inset: 0;
+      background: #ddd;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background var(--duration-normal) var(--ease-out);
+    }
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+      transition: transform var(--duration-normal) var(--ease-out);
+    }
+    .toggle input:checked + .toggle-track { background: #D63384; }
+    .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+
+    /* Annotation options — grid collapse */
+    .annotation-options {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 300ms var(--ease-out);
+    }
+    .annotation-options.visible {
+      grid-template-rows: 1fr;
+    }
+    .annotation-options-inner {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 0;
+      transition: padding-top 300ms var(--ease-out);
+    }
+    .annotation-options.visible .annotation-options-inner {
+      padding-top: 8px;
     }
 
-    .status.error {
-      color: #e53935;
+    /* Direction picker */
+    .direction-picker {
+      display: flex;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      overflow: hidden;
     }
+    .dir-btn {
+      flex: 1;
+      height: 28px;
+      border: none;
+      border-radius: 0;
+      background: #fff;
+      color: #666;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      border-right: 1px solid #e0e0e0;
+      transition: background var(--duration-fast) var(--ease-out),
+                  color var(--duration-fast) var(--ease-out);
+    }
+    .dir-btn:last-child { border-right: none; }
+    .dir-btn:hover { background: #f5f5f5; }
+    .dir-btn.active { background: #1e1e1e; color: #fff; }
+    .dir-btn:active { transform: none; }
 
-    .status.success {
-      color: #2e7d32;
+    /* Color picker circle */
+    .color-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .color-row > span {
+      font-size: 11px;
+      color: #666;
+      font-weight: 500;
+    }
+    .color-circle-wrapper {
+      position: relative;
+      width: 24px; height: 24px;
+    }
+    .color-circle-wrapper input[type="color"] {
+      position: absolute;
+      inset: 0;
+      width: 24px; height: 24px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      cursor: pointer;
+      background: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .color-circle-wrapper input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    .color-circle-wrapper input[type="color"]::-webkit-color-swatch {
+      border: 2px solid rgba(0,0,0,0.1);
+      border-radius: 50%;
     }
   </style>
 </head>
@@ -124,24 +246,59 @@
     <h1>Spotlight</h1>
   </div>
 
-  <div class="control-group">
-    <div class="control-label">
-      <span>Overlay opacity</span>
-      <span id="opacity-value">50%</span>
+  <div class="section">
+    <div class="control-group">
+      <div class="control-label">
+        <span>Overlay opacity</span>
+        <span id="opacity-value">50%</span>
+      </div>
+      <input type="range" id="opacity" min="10" max="90" value="50" step="5" />
     </div>
-    <input type="range" id="opacity" min="10" max="90" value="50" step="5" />
+
+    <div class="control-group">
+      <div class="control-label">
+        <span>Padding</span>
+        <span id="padding-value">0px</span>
+      </div>
+      <input type="range" id="padding" min="0" max="10" value="0" step="1" />
+    </div>
   </div>
 
-  <div class="control-group">
-    <div class="control-label">
-      <span>Padding</span>
-      <span id="padding-value">0px</span>
+  <div class="section-gap"></div>
+
+  <div class="section">
+    <div class="toggle-row">
+      <span>Include annotations</span>
+      <label class="toggle">
+        <input type="checkbox" id="annotate-toggle" />
+        <div class="toggle-track"></div>
+      </label>
     </div>
-    <input type="range" id="padding" min="0" max="4" value="0" step="1" />
+
+    <div class="annotation-options" id="annotation-options">
+      <div class="annotation-options-inner">
+        <div class="control-group">
+          <div class="control-label"><span>Direction</span></div>
+          <div class="direction-picker" id="direction-picker">
+            <button class="dir-btn active" data-dir="auto">Auto</button>
+            <button class="dir-btn" data-dir="top">Top</button>
+            <button class="dir-btn" data-dir="bottom">Bottom</button>
+            <button class="dir-btn" data-dir="left">Left</button>
+            <button class="dir-btn" data-dir="right">Right</button>
+          </div>
+        </div>
+
+        <div class="color-row">
+          <span>Color</span>
+          <div class="color-circle-wrapper">
+            <input type="color" id="color-picker" value="#D63384" />
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <button class="btn-primary" id="create-btn">Create Spotlight</button>
-
   <div class="status" id="status">Select an object, then click Create Spotlight</div>
 
   <script>
@@ -149,8 +306,34 @@
     const opacityValue = document.getElementById('opacity-value');
     const paddingSlider = document.getElementById('padding');
     const paddingValue = document.getElementById('padding-value');
+    const annotateToggle = document.getElementById('annotate-toggle');
+    const annotationOptions = document.getElementById('annotation-options');
+    const directionPicker = document.getElementById('direction-picker');
+    const colorPicker = document.getElementById('color-picker');
     const createBtn = document.getElementById('create-btn');
     const statusEl = document.getElementById('status');
+
+    let selectedDirection = 'auto';
+    let selectedColor = '#D63384';
+    let annotationSelected = false;
+
+    // Fixed heights — no measuring, no jitter
+    const HEIGHT_BASE = 240;
+    const HEIGHT_EXPANDED = 340;
+
+    function resizePlugin(expanded) {
+      const target = expanded ? HEIGHT_EXPANDED : HEIGHT_BASE;
+      parent.postMessage({ pluginMessage: { type: 'resize', height: target } }, '*');
+    }
+
+    function updateUI() {
+      const showOptions = annotateToggle.checked || annotationSelected;
+      annotationOptions.classList.toggle('visible', showOptions);
+      resizePlugin(showOptions);
+    }
+
+    // Initial state
+    resizePlugin(false);
 
     opacitySlider.oninput = () => {
       opacityValue.textContent = opacitySlider.value + '%';
@@ -159,6 +342,43 @@
     paddingSlider.oninput = () => {
       paddingValue.textContent = paddingSlider.value + 'px';
     };
+
+    annotateToggle.onchange = updateUI;
+
+    // Color picker
+    colorPicker.addEventListener('input', () => {
+      selectedColor = colorPicker.value;
+
+      if (annotationSelected) {
+        parent.postMessage({
+          pluginMessage: {
+            type: 'change-direction',
+            direction: selectedDirection,
+            color: selectedColor,
+          }
+        }, '*');
+      }
+    });
+
+    // Direction picker
+    directionPicker.addEventListener('click', (e) => {
+      const btn = e.target.closest('.dir-btn');
+      if (!btn) return;
+
+      directionPicker.querySelectorAll('.dir-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedDirection = btn.dataset.dir;
+
+      if (annotationSelected) {
+        parent.postMessage({
+          pluginMessage: {
+            type: 'change-direction',
+            direction: selectedDirection,
+            color: selectedColor,
+          }
+        }, '*');
+      }
+    });
 
     createBtn.onclick = () => {
       createBtn.disabled = true;
@@ -169,7 +389,10 @@
         pluginMessage: {
           type: 'create-spotlight',
           opacity: parseInt(opacitySlider.value, 10) / 100,
-          padding: parseInt(paddingSlider.value, 10)
+          padding: parseInt(paddingSlider.value, 10),
+          annotate: annotateToggle.checked,
+          direction: selectedDirection,
+          color: selectedColor,
         }
       }, '*');
     };
@@ -186,6 +409,14 @@
       } else if (msg.type === 'error') {
         statusEl.className = 'status error';
         statusEl.textContent = msg.message;
+      } else if (msg.type === 'annotation-selected') {
+        annotationSelected = true;
+        updateUI();
+        statusEl.className = 'status';
+        statusEl.textContent = 'Pick a direction to change it';
+      } else if (msg.type === 'annotation-deselected') {
+        annotationSelected = false;
+        updateUI();
       }
     };
   </script>
