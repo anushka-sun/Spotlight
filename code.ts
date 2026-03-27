@@ -85,7 +85,10 @@ function handleCreateSpotlight(opacity: number, paddingPx: number): void {
       // (including stroke + corner radii), not the outlines of its children.
       let cutoutSource: SceneNode;
       if (selectedNode.type === 'FRAME') {
-        cutoutSource = createFrameOutlineProxy(selectedNode as FrameNode);
+        const proxy = createFrameOutlineProxy(selectedNode as FrameNode);
+        // Preserve rotation/shear by applying the selected frame's transform relative to targetFrame.
+        proxy.relativeTransform = computeRelativeTransform(targetFrame.absoluteTransform, nodeTransform);
+        cutoutSource = proxy;
       } else {
         cutoutSource = selectedNode.clone();
       }
@@ -98,8 +101,12 @@ function handleCreateSpotlight(opacity: number, paddingPx: number): void {
         (cutoutSource as SceneNode & { layoutPositioning: string }).layoutPositioning = 'ABSOLUTE';
       }
 
-      cutoutSource.x = relativeX;
-      cutoutSource.y = relativeY;
+      // For non-frames, existing positioning via x/y is sufficient (rotation is preserved on the clone).
+      // For frame proxies, we set relativeTransform above and should not override it via x/y.
+      if (selectedNode.type !== 'FRAME') {
+        cutoutSource.x = relativeX;
+        cutoutSource.y = relativeY;
+      }
 
       // Flatten to a single vector path (works for any node type)
       const flat = figma.flatten([cutoutSource], targetFrame);
@@ -212,6 +219,57 @@ function createFrameOutlineProxy(frame: FrameNode): RectangleNode {
   if ('dashPattern' in frame) proxy.dashPattern = (frame as any).dashPattern;
 
   return proxy;
+}
+
+function computeRelativeTransform(parentAbs: Transform, nodeAbs: Transform): Transform {
+  return multiplyTransform(invertTransform(parentAbs), nodeAbs);
+}
+
+function multiplyTransform(a: Transform, b: Transform): Transform {
+  // 2x3 affine multiply: a ∘ b
+  return [
+    [
+      a[0][0] * b[0][0] + a[0][1] * b[1][0],
+      a[0][0] * b[0][1] + a[0][1] * b[1][1],
+      a[0][0] * b[0][2] + a[0][1] * b[1][2] + a[0][2],
+    ],
+    [
+      a[1][0] * b[0][0] + a[1][1] * b[1][0],
+      a[1][0] * b[0][1] + a[1][1] * b[1][1],
+      a[1][0] * b[0][2] + a[1][1] * b[1][2] + a[1][2],
+    ],
+  ];
+}
+
+function invertTransform(t: Transform): Transform {
+  // Invert 2x3 affine matrix [[a,c,e],[b,d,f]]
+  const a = t[0][0];
+  const c = t[0][1];
+  const e = t[0][2];
+  const b = t[1][0];
+  const d = t[1][1];
+  const f = t[1][2];
+
+  const det = a * d - b * c;
+  if (det === 0) {
+    return [
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+  }
+
+  const invDet = 1 / det;
+  const na = d * invDet;
+  const nc = -c * invDet;
+  const nb = -b * invDet;
+  const nd = a * invDet;
+  const ne = -(na * e + nc * f);
+  const nf = -(nb * e + nd * f);
+
+  return [
+    [na, nc, ne],
+    [nb, nd, nf],
+  ];
 }
 
 /**
